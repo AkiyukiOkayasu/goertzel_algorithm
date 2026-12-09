@@ -6,8 +6,11 @@
 //! cargo bench --features fixed-point --bench fixed_point
 //! ```
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
+#![allow(clippy::incompatible_msrv)]
+
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use goertzel_algorithm::FixedGoertzel;
+use std::hint::black_box;
 
 const SAMPLE_RATE: u32 = 48_000;
 const TARGET_FREQUENCY: f32 = 750.0;

@@ -9,18 +9,18 @@ categories = ["no-std", "embedded", "multimedia::audio"]
 keywords = ["dsp", "goertzel", "embedded"]
 repository = "https://github.com/AkiyukiOkayasu/goertzel_algorithm"
 readme = "README.md"
-rust-version = "1.60.0"
+rust-version = "1.63.0"
 
 [dependencies]
-libm = "0.2.7"
+libm = "0.2.16"
 
 [features]
 # Enables the fixed-point API for i16 samples.
 fixed-point = []
 
 [dev-dependencies]
-approx = "0.5.1"
-criterion = {version = "0.5.1", features = ["html_reports"]}  
+approx = "0.7.0"
+criterion = {version = "0.8.2", features = ["html_reports"]}
 
 [[bench]]
 name = "benchmark"
@@ -30,3 +30,7 @@ harness = false
 name = "fixed_point"
 harness = false
 required-features = ["fixed-point"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

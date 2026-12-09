@@ -66,6 +66,7 @@
 //! It processes `i16` samples with integer arithmetic and avoids software floating-point on FPU-less MCUs such as the RP2040.
 
 #![deny(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(test), no_std)]
 
 use core::f32::consts::PI;
@@ -74,10 +75,11 @@ use core::f32::consts::PI;
 mod fixed_point;
 
 #[cfg(feature = "fixed-point")]
+#[cfg_attr(docsrs, doc(cfg(feature = "fixed-point")))]
 pub use fixed_point::FixedGoertzel;
 
 /// Magnitude and phase of a detected frequency.
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct MagnitudePhase {
     /// Normalized magnitude. A full-scale sine input gives approximately 1.0.
     pub magnitude: f32,
@@ -100,7 +102,6 @@ fn goertzel_block(coeff: f32, samples: &[f32]) -> (f32, f32) {
 /// Basic Goertzel algorithm.
 ///
 /// It calculates the magnitude and phase of the frequency.
-#[derive(Default)]
 pub struct Goertzel {
     q1: f32,
     q2: f32,
@@ -244,6 +245,12 @@ impl Goertzel {
     }
 }
 
+impl Default for Goertzel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Optimized Goertzel algorithm.
 ///
 /// It only calculates the magnitude.
@@ -272,7 +279,6 @@ impl Goertzel {
 ///     }
 /// }            
 /// ```
-#[derive(Default)]
 pub struct OptimizedGoertzel {
     q1: f32,
     q2: f32,
@@ -390,6 +396,12 @@ impl OptimizedGoertzel {
         self.counter = 0u32;
 
         magnitude * self.norm
+    }
+}
+
+impl Default for OptimizedGoertzel {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -627,6 +639,37 @@ mod tests {
         let magnitude = goertzel.process_block(&samples);
 
         assert_relative_eq!(magnitude, 1.0f32, epsilon = 0.001f32);
+    }
+
+    #[test]
+    fn basic_default_matches_new() {
+        let samples = test_signal();
+
+        let mut default = Goertzel::default();
+        default.prepare(48_000, 750.0, 128);
+        let mut new = Goertzel::new();
+        new.prepare(48_000, 750.0, 128);
+
+        let default = default.process_block(&samples);
+        let new = new.process_block(&samples);
+        assert_relative_eq!(default.magnitude, new.magnitude, epsilon = 0.0001f32);
+        assert_relative_eq!(default.phase, new.phase, epsilon = 0.0001f32);
+    }
+
+    #[test]
+    fn optimized_default_matches_new() {
+        let samples = test_signal();
+
+        let mut default = OptimizedGoertzel::default();
+        default.prepare(48_000, 750.0, 128);
+        let mut new = OptimizedGoertzel::new();
+        new.prepare(48_000, 750.0, 128);
+
+        assert_relative_eq!(
+            default.process_block(&samples),
+            new.process_block(&samples),
+            epsilon = 0.0001f32
+        );
     }
 
     #[test]
