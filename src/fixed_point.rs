@@ -86,12 +86,11 @@ impl FixedGoertzel {
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It does not have to be a power of 2.
     ///
-    /// `sample_rate` must be greater than zero.
-    ///
     /// # Panics
     ///
-    /// Panics if `block_size` is zero.
+    /// Panics if `sample_rate` or `block_size` is zero.
     pub fn prepare(&mut self, sample_rate: u32, target_frequency: f32, block_size: u32) {
+        assert!(sample_rate > 0);
         assert!(block_size > 0);
 
         let w = 2.0f32 * PI * target_frequency / sample_rate as f32;
@@ -490,6 +489,13 @@ mod tests {
             assert_eq!(isqrt(value - 1), root - 1);
             assert_eq!(isqrt(value + 1), root);
         }
+    }
+
+    #[test]
+    #[should_panic]
+    fn sample_rate_zero_panics() {
+        let mut goertzel = FixedGoertzel::new();
+        goertzel.prepare(0, TARGET_FREQUENCY, BLOCK_SIZE);
     }
 
     #[test]

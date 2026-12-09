@@ -136,7 +136,13 @@ impl Goertzel {
     /// * 'sample_rate' - The sample rate of the input signal.
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It is like FFT size, but does not have to be a power of 2.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `sample_rate` or `block_size` is zero.
     pub fn prepare(&mut self, sample_rate: u32, target_frequency: f32, block_size: u32) {
+        assert!(sample_rate > 0);
+        assert!(block_size > 0);
         let w = 2.0f32 * PI * target_frequency / sample_rate as f32;
         self.cosine = libm::cosf(w);
         self.sine = libm::sinf(w);
@@ -298,7 +304,13 @@ impl OptimizedGoertzel {
     /// * 'sample_rate' - The sample rate of the input signal.
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It is like FFT size, but does not have to be a power of 2.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `sample_rate` or `block_size` is zero.
     pub fn prepare(&mut self, sample_rate: u32, target_frequency: f32, block_size: u32) {
+        assert!(sample_rate > 0);
+        assert!(block_size > 0);
         let w = 2.0f32 * PI * target_frequency / sample_rate as f32;
         self.coeff = 2.0f32 * libm::cosf(w);
 
@@ -615,5 +627,33 @@ mod tests {
         let magnitude = goertzel.process_block(&samples);
 
         assert_relative_eq!(magnitude, 1.0f32, epsilon = 0.001f32);
+    }
+
+    #[test]
+    #[should_panic]
+    fn basic_prepare_rejects_zero_sample_rate() {
+        let mut goertzel = Goertzel::new();
+        goertzel.prepare(0, 750.0, 128);
+    }
+
+    #[test]
+    #[should_panic]
+    fn basic_prepare_rejects_zero_block_size() {
+        let mut goertzel = Goertzel::new();
+        goertzel.prepare(48_000, 750.0, 0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn optimized_prepare_rejects_zero_sample_rate() {
+        let mut goertzel = OptimizedGoertzel::new();
+        goertzel.prepare(0, 750.0, 128);
+    }
+
+    #[test]
+    #[should_panic]
+    fn optimized_prepare_rejects_zero_block_size() {
+        let mut goertzel = OptimizedGoertzel::new();
+        goertzel.prepare(48_000, 750.0, 0);
     }
 }
