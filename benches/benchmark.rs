@@ -7,37 +7,66 @@
 //! ```
 //!
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
 use goertzel_algorithm::{Goertzel, OptimizedGoertzel};
 
+const SAMPLE_RATE: u32 = 48_000;
+const TARGET_FREQUENCY: f32 = 750.0;
+const BLOCK_SIZE: usize = 128;
+
+/// Generates a sine wave at the target frequency.
+///
+/// A zero input takes the fast paths in the software floating-point routines on FPU-less targets and underestimates the real cost.
+fn test_signal() -> [f32; BLOCK_SIZE] {
+    let phase_increment = TARGET_FREQUENCY * std::f32::consts::TAU / SAMPLE_RATE as f32;
+    let mut phase = 0.0f32;
+    let mut samples = [0.0f32; BLOCK_SIZE];
+    for sample in samples.iter_mut() {
+        *sample = phase.sin();
+        phase += phase_increment;
+        if phase >= std::f32::consts::TAU {
+            phase -= std::f32::consts::TAU;
+        }
+    }
+    samples
+}
+
 fn basic_goertzel_benchmark(c: &mut Criterion) {
+    let samples = test_signal();
     let mut goertzel = Goertzel::new();
-    const SAMPLE_RATE: u32 = 48_000u32;
-    const TARGET_FREQUENCY: f32 = 750.0f32;
-    const BLOCK_SIZE: u32 = 128u32;
-    goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
-    c.bench_function("goertzel", |b| {
+    goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE as u32);
+
+    let mut group = c.benchmark_group("basic_goertzel");
+    group.throughput(Throughput::Elements(BLOCK_SIZE as u64));
+    group.bench_function("block", |b| {
         b.iter(|| {
-            for _i in 0..BLOCK_SIZE {
-                let _ = goertzel.process_sample(black_box(&0.0f32));
+            let mut last = None;
+            for sample in samples.iter() {
+                last = goertzel.process_sample(black_box(sample));
             }
+            black_box(last)
         })
     });
+    group.finish();
 }
 
 fn optimized_goertzel_benchmark(c: &mut Criterion) {
+    let samples = test_signal();
     let mut goertzel = OptimizedGoertzel::new();
-    const SAMPLE_RATE: u32 = 48_000u32;
-    const TARGET_FREQUENCY: f32 = 750.0f32;
-    const BLOCK_SIZE: u32 = 128u32;
-    goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
-    c.bench_function("goertzel", |b| {
+    goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE as u32);
+
+    let mut group = c.benchmark_group("optimized_goertzel");
+    group.throughput(Throughput::Elements(BLOCK_SIZE as u64));
+    group.bench_function("block", |b| {
         b.iter(|| {
-            for _i in 0..BLOCK_SIZE {
-                let _ = goertzel.process_sample(black_box(&0.0f32));
+            let mut last = None;
+            for sample in samples.iter() {
+                last = goertzel.process_sample(black_box(sample));
             }
+            black_box(last)
         })
     });
+    group.finish();
 }
 
 criterion_group!(
