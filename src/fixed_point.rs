@@ -8,7 +8,8 @@ use core::f32::consts::PI;
 /// Fixed-point Goertzel algorithm.
 ///
 /// It calculates the magnitude of the frequency from `i16` samples.
-/// The magnitude is a Q15 value; `32767` corresponds to full scale.
+/// The magnitude is scaled so that a full-scale sine at the target frequency is approximately 32767.
+/// It is not clamped; off-bin signals can produce larger values.
 ///
 /// # Example
 ///
@@ -36,6 +37,11 @@ use core::f32::consts::PI;
 /// let magnitude = goertzel.process_block(&samples);
 /// assert!(magnitude > 32_000);
 /// ```
+///
+/// # Input scaling
+///
+/// Samples are interpreted as full-scale `i16` values.
+/// For a 12-bit ADC, shift the samples left by 4 bits.
 ///
 /// # State range
 ///
@@ -79,6 +85,8 @@ impl FixedGoertzel {
     /// * 'sample_rate' - The sample rate of the input signal.
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It does not have to be a power of 2.
+    ///
+    /// `sample_rate` must be greater than zero.
     ///
     /// # Panics
     ///
@@ -164,6 +172,8 @@ impl FixedGoertzel {
     /// Process a complete block and return the unnormalized power.
     ///
     /// This avoids the integer square root when only a threshold comparison is needed.
+    /// The power is `q1^2 + q2^2 - q1 * q2 * coeff`, where `coeff` is the Q15 coefficient.
+    /// It scales with the square of the input amplitude and the square of the block size.
     ///
     /// # Arguments
     ///
@@ -355,6 +365,61 @@ mod tests {
     }
 
     #[test]
+    fn default_matches_new() {
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
+
+        let mut default = FixedGoertzel::default();
+        default.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let mut new = FixedGoertzel::new();
+        new.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+
+        assert_eq!(default.process_block(&samples), new.process_block(&samples));
+    }
+
+    #[test]
+    fn silence_returns_zero() {
+        let samples = [0i16; 128];
+
+        let mut goertzel = FixedGoertzel::new();
+        goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+
+        assert_eq!(goertzel.process_block(&samples), 0);
+        assert_eq!(goertzel.process_block_power(&samples), 0);
+    }
+
+    #[test]
+    fn multiple_blocks_reset() {
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
+
+        let mut streaming = FixedGoertzel::new();
+        streaming.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+
+        for _ in 0..2 {
+            let mut last = None;
+            for &sample in samples.iter() {
+                last = streaming.process_sample(sample);
+            }
+
+            let mut block = FixedGoertzel::new();
+            block.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+            assert_eq!(last.unwrap(), block.process_block(&samples));
+        }
+    }
+
+    #[test]
+    fn low_frequency_accuracy() {
+        const FREQUENCY: f32 = 100.0;
+        let samples = samples_i16::<128>(FREQUENCY);
+
+        let mut goertzel = FixedGoertzel::new();
+        goertzel.prepare(SAMPLE_RATE, FREQUENCY, BLOCK_SIZE);
+        let magnitude = goertzel.process_block(&samples);
+
+        let reference = f32_magnitude::<128>(&samples, FREQUENCY);
+        assert_relative_eq!(magnitude as f32, reference, epsilon = reference * 0.01f32);
+    }
+
+    #[test]
     fn non_power_of_two_block_size() {
         const BLOCK_SIZE: u32 = 100;
         const FREQUENCY: f32 = 960.0;
@@ -381,11 +446,57 @@ mod tests {
     #[test]
     fn mul_q15_matches_i64() {
         for coeff in [-65536, -32768, 0, 32768, 65220, 65536] {
-            for q in [-1_000_000_000, -32768, -1, 0, 1, 32768, 1_000_000_000] {
+            for q in [
+                -1_000_000_000,
+                -((1 << 30) - 1),
+                -32768,
+                -1,
+                0,
+                1,
+                32768,
+                (1 << 30) - 1,
+                1_000_000_000,
+            ] {
                 let expected = ((coeff as i64 * q as i64) >> 15) as i32;
                 assert_eq!(mul_q15(coeff, q), expected);
             }
         }
+    }
+
+    #[test]
+    fn round_to_i32_rounds() {
+        assert_eq!(round_to_i32(0.0), 0);
+        assert_eq!(round_to_i32(0.4), 0);
+        assert_eq!(round_to_i32(0.5), 1);
+        assert_eq!(round_to_i32(1.4), 1);
+        assert_eq!(round_to_i32(1.5), 2);
+        assert_eq!(round_to_i32(-0.4), 0);
+        assert_eq!(round_to_i32(-0.5), -1);
+        assert_eq!(round_to_i32(-1.4), -1);
+        assert_eq!(round_to_i32(-1.5), -2);
+    }
+
+    #[test]
+    fn isqrt_matches_expected() {
+        for value in 0u64..=1024 {
+            let root = isqrt(value);
+            assert!(root * root <= value);
+            assert!((root + 1) * (root + 1) > value);
+        }
+
+        for root in [1u64, 10, 1000, 1_000_000, 4_294_967_295] {
+            let value = root * root;
+            assert_eq!(isqrt(value), root);
+            assert_eq!(isqrt(value - 1), root - 1);
+            assert_eq!(isqrt(value + 1), root);
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn block_size_zero_panics() {
+        let mut goertzel = FixedGoertzel::new();
+        goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, 0);
     }
 
     #[test]
