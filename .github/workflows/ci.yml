@@ -34,3 +34,7 @@ jobs:
       run: |
         rustup target add thumbv6m-none-eabi
         cargo build --target thumbv6m-none-eabi --release --features fixed-point
+    - name: Build documentation
+      env:
+        RUSTDOCFLAGS: -D warnings
+      run: cargo doc --no-deps --all-features

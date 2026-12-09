@@ -65,6 +65,7 @@
 //! Enable the `fixed-point` feature to use `FixedGoertzel`.
 //! It processes `i16` samples with integer arithmetic and avoids software floating-point on FPU-less MCUs such as the RP2040.
 
+#![deny(missing_docs)]
 #![cfg_attr(not(test), no_std)]
 
 use core::f32::consts::PI;
@@ -75,9 +76,12 @@ mod fixed_point;
 #[cfg(feature = "fixed-point")]
 pub use fixed_point::FixedGoertzel;
 
+/// Magnitude and phase of a detected frequency.
 #[derive(Default)]
 pub struct MagnitudePhase {
+    /// Normalized magnitude. A full-scale sine input gives approximately 1.0.
     pub magnitude: f32,
+    /// Phase in radians.
     pub phase: f32,
 }
 
@@ -109,6 +113,9 @@ pub struct Goertzel {
 }
 
 impl Goertzel {
+    /// Creates a new instance.
+    ///
+    /// Call [`prepare`](Self::prepare) before processing samples.
     pub fn new() -> Self {
         Self {
             q1: 0.0f32,
@@ -270,6 +277,9 @@ pub struct OptimizedGoertzel {
 }
 
 impl OptimizedGoertzel {
+    /// Creates a new instance.
+    ///
+    /// Call [`prepare`](Self::prepare) before processing samples.
     pub fn new() -> Self {
         Self {
             q1: 0.0f32,
