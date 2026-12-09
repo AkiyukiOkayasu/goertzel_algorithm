@@ -30,6 +30,36 @@
 //! }            
 //! ```
 //!
+//! # Non-power-of-two block size
+//!
+//! Unlike an FFT, the block size does not have to be a power of 2.
+//! A 100-sample block at 48 kHz has a 480 Hz bin width.
+//!
+//! ```
+//! use goertzel_algorithm::OptimizedGoertzel;
+//!
+//! const SAMPLE_RATE: u32 = 48_000;
+//! const TARGET_FREQUENCY: f32 = 960.0; // 2 bins of a 100-sample block
+//! const BLOCK_SIZE: u32 = 100;
+//!
+//! let mut goertzel = OptimizedGoertzel::new();
+//! goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+//!
+//! let phase_increment = TARGET_FREQUENCY * core::f32::consts::TAU / SAMPLE_RATE as f32;
+//! let mut phase = 0.0f32;
+//! let mut samples = [0.0f32; BLOCK_SIZE as usize];
+//! for sample in samples.iter_mut() {
+//!     *sample = phase.sin();
+//!     phase += phase_increment;
+//!     if phase >= core::f32::consts::TAU {
+//!         phase -= core::f32::consts::TAU;
+//!     }
+//! }
+//!
+//! let magnitude = goertzel.process_block(&samples);
+//! assert!((magnitude - 1.0).abs() < 0.001);
+//! ```
+//!
 //! # Fixed-point
 //!
 //! Enable the `fixed-point` feature to use `FixedGoertzel`.
@@ -175,6 +205,8 @@ impl Goertzel {
     ///
     /// Panics if `samples.len()` is not equal to the block size passed to `prepare`.
     ///
+    /// # Note
+    ///
     /// The internal streaming state is reset after processing.
     #[inline]
     #[must_use]
@@ -319,6 +351,8 @@ impl OptimizedGoertzel {
     ///
     /// Panics if `samples.len()` is not equal to the block size passed to `prepare`.
     ///
+    /// # Note
+    ///
     /// The internal streaming state is reset after processing.
     #[inline]
     #[must_use]
@@ -354,6 +388,22 @@ mod tests {
             phase += phase_increment;
             if phase >= std::f32::consts::PI * 2.0f32 {
                 phase -= std::f32::consts::PI * 2.0f32;
+            }
+        }
+        samples
+    }
+
+    fn non_power_of_two_signal() -> [f32; 100] {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 960.0f32;
+        let phase_increment = TARGET_FREQUENCY * std::f32::consts::TAU / SAMPLE_RATE as f32;
+        let mut phase = 0.0f32;
+        let mut samples = [0.0f32; 100];
+        for sample in samples.iter_mut() {
+            *sample = phase.sin();
+            phase += phase_increment;
+            if phase >= std::f32::consts::TAU {
+                phase -= std::f32::consts::TAU;
             }
         }
         samples
@@ -517,5 +567,43 @@ mod tests {
         goertzel.prepare(48_000, 750.0, 128);
         let samples = [0.0f32; 64];
         let _ = goertzel.process_block(&samples);
+    }
+
+    #[test]
+    fn non_power_of_two_block_size_basic() {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 960.0f32;
+        const BLOCK_SIZE: u32 = 100u32;
+        let samples = non_power_of_two_signal();
+
+        let mut streaming = Goertzel::new();
+        streaming.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let mut last = None;
+        for sample in samples.iter() {
+            last = streaming.process_sample(sample);
+        }
+        let streaming = last.unwrap();
+
+        let mut block = Goertzel::new();
+        block.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let block = block.process_block(&samples);
+
+        assert_relative_eq!(streaming.magnitude, block.magnitude, epsilon = 0.001f32);
+        assert_relative_eq!(streaming.phase, block.phase, epsilon = 0.001f32);
+        assert_relative_eq!(block.magnitude, 1.0f32, epsilon = 0.001f32);
+    }
+
+    #[test]
+    fn non_power_of_two_block_size_optimized() {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 960.0f32;
+        const BLOCK_SIZE: u32 = 100u32;
+        let samples = non_power_of_two_signal();
+
+        let mut goertzel = OptimizedGoertzel::new();
+        goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let magnitude = goertzel.process_block(&samples);
+
+        assert_relative_eq!(magnitude, 1.0f32, epsilon = 0.001f32);
     }
 }

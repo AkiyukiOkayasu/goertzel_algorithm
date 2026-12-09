@@ -9,6 +9,7 @@ Useful when analyzing the amplitude or phase of a specific frequency.
 
 When analyzing only a few specific frequencies, it may be more efficient than an FFT.  
 Different from the FFT, the computational cost remains the same even when the block size is not a power of 2.  
+For example, a 100-sample block at 48 kHz has a 480 Hz bin width and can detect 960 Hz without zero-padding.  
 
 ## no_std
 

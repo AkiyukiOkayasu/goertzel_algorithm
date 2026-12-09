@@ -78,7 +78,7 @@ impl FixedGoertzel {
     ///
     /// * 'sample_rate' - The sample rate of the input signal.
     /// * 'target_frequency' - The frequency to detect.
-    /// * 'block_size' - The number of samples to process at a time.
+    /// * 'block_size' - The number of samples to process at a time. It does not have to be a power of 2.
     ///
     /// # Panics
     ///
@@ -274,10 +274,10 @@ mod tests {
     const TARGET_FREQUENCY: f32 = 750.0;
     const BLOCK_SIZE: u32 = 128;
 
-    fn samples_i16(frequency: f32) -> [i16; BLOCK_SIZE as usize] {
+    fn samples_i16<const N: usize>(frequency: f32) -> [i16; N] {
         let phase_increment = frequency * core::f32::consts::TAU / SAMPLE_RATE as f32;
         let mut phase = 0.0f32;
-        let mut samples = [0i16; BLOCK_SIZE as usize];
+        let mut samples = [0i16; N];
         for sample in samples.iter_mut() {
             *sample = (phase.sin() * i16::MAX as f32) as i16;
             phase += phase_increment;
@@ -288,25 +288,25 @@ mod tests {
         samples
     }
 
-    fn f32_magnitude(samples: &[i16], target_frequency: f32) -> f32 {
-        let mut samples_f32 = [0.0f32; BLOCK_SIZE as usize];
+    fn f32_magnitude<const N: usize>(samples: &[i16], target_frequency: f32) -> f32 {
+        let mut samples_f32 = [0.0f32; N];
         for (dst, &src) in samples_f32.iter_mut().zip(samples.iter()) {
             *dst = src as f32 / 32768.0;
         }
 
         let mut goertzel = OptimizedGoertzel::new();
-        goertzel.prepare(SAMPLE_RATE, target_frequency, BLOCK_SIZE);
+        goertzel.prepare(SAMPLE_RATE, target_frequency, N as u32);
         goertzel.process_block(&samples_f32) * 32768.0
     }
 
     #[test]
     fn same_freq() {
-        let samples = samples_i16(TARGET_FREQUENCY);
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
         let mut goertzel = FixedGoertzel::new();
         goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
 
         let magnitude = goertzel.process_block(&samples);
-        let reference = f32_magnitude(&samples, TARGET_FREQUENCY);
+        let reference = f32_magnitude::<128>(&samples, TARGET_FREQUENCY);
 
         assert_relative_eq!(magnitude as f32, reference, epsilon = 100.0f32);
         assert!(magnitude > 32_000);
@@ -314,19 +314,19 @@ mod tests {
 
     #[test]
     fn different_freq() {
-        let samples = samples_i16(TARGET_FREQUENCY);
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
         let mut goertzel = FixedGoertzel::new();
         goertzel.prepare(SAMPLE_RATE, 2000.0f32, BLOCK_SIZE);
 
         let magnitude = goertzel.process_block(&samples);
-        let reference = f32_magnitude(&samples, 2000.0f32);
+        let reference = f32_magnitude::<128>(&samples, 2000.0f32);
 
         assert_relative_eq!(magnitude as f32, reference, epsilon = 100.0f32);
     }
 
     #[test]
     fn block_matches_sample() {
-        let samples = samples_i16(TARGET_FREQUENCY);
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
 
         let mut streaming = FixedGoertzel::new();
         streaming.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn power_matches_magnitude() {
-        let samples = samples_i16(TARGET_FREQUENCY);
+        let samples = samples_i16::<128>(TARGET_FREQUENCY);
 
         let mut goertzel = FixedGoertzel::new();
         goertzel.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
@@ -352,6 +352,30 @@ mod tests {
         let magnitude = goertzel.process_block(&samples);
 
         assert_eq!(magnitude, magnitude_q15(power, goertzel.inv_q32));
+    }
+
+    #[test]
+    fn non_power_of_two_block_size() {
+        const BLOCK_SIZE: u32 = 100;
+        const FREQUENCY: f32 = 960.0;
+        let samples = samples_i16::<100>(FREQUENCY);
+
+        let mut streaming = FixedGoertzel::new();
+        streaming.prepare(SAMPLE_RATE, FREQUENCY, BLOCK_SIZE);
+        let mut last = None;
+        for &sample in samples.iter() {
+            last = streaming.process_sample(sample);
+        }
+
+        let mut block = FixedGoertzel::new();
+        block.prepare(SAMPLE_RATE, FREQUENCY, BLOCK_SIZE);
+        let magnitude = block.process_block(&samples);
+
+        assert_eq!(last.unwrap(), magnitude);
+        assert!(magnitude > 32_000);
+
+        let reference = f32_magnitude::<100>(&samples, FREQUENCY);
+        assert_relative_eq!(magnitude as f32, reference, epsilon = 100.0f32);
     }
 
     #[test]
