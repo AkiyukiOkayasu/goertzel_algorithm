@@ -29,10 +29,21 @@
 //!     }
 //! }            
 //! ```
+//!
+//! # Fixed-point
+//!
+//! Enable the `fixed-point` feature to use `FixedGoertzel`.
+//! It processes `i16` samples with integer arithmetic and avoids software floating-point on FPU-less MCUs such as the RP2040.
 
 #![cfg_attr(not(test), no_std)]
 
 use core::f32::consts::PI;
+
+#[cfg(feature = "fixed-point")]
+mod fixed_point;
+
+#[cfg(feature = "fixed-point")]
+pub use fixed_point::FixedGoertzel;
 
 #[derive(Default)]
 pub struct MagnitudePhase {

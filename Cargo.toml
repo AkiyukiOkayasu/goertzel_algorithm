@@ -14,6 +14,10 @@ rust-version = "1.60.0"
 [dependencies]
 libm = "0.2.7"
 
+[features]
+# Enables the fixed-point API for i16 samples.
+fixed-point = []
+
 [dev-dependencies]
 approx = "0.5.1"
 criterion = {version = "0.5.1", features = ["html_reports"]}  
@@ -21,3 +25,8 @@ criterion = {version = "0.5.1", features = ["html_reports"]}
 [[bench]]
 name = "benchmark"
 harness = false
+
+[[bench]]
+name = "fixed_point"
+harness = false
+required-features = ["fixed-point"]

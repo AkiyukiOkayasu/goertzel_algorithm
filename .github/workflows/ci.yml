@@ -29,4 +29,8 @@ jobs:
     - name: Build
       run: cargo build --verbose
     - name: Run tests
-      run: cargo test --verbose
+      run: cargo test --all-features --verbose
+    - name: Build for thumbv6m
+      run: |
+        rustup target add thumbv6m-none-eabi
+        cargo build --target thumbv6m-none-eabi --release --features fixed-point

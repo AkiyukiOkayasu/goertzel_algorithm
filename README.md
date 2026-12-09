@@ -13,3 +13,13 @@ Different from the FFT, the computational cost remains the same even when the bl
 ## no_std
 
 Works with no_std by default.
+
+## Fixed-point
+
+Enable the `fixed-point` feature to process `i16` samples with integer arithmetic.
+This avoids the software floating-point cost on FPU-less MCUs such as the RP2040.
+
+```toml
+[dependencies]
+goertzel_algorithm = { version = "0.1", features = ["fixed-point"] }
+```
