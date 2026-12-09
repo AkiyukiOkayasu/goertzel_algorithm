@@ -62,20 +62,16 @@
 //!
 //! # Fixed-point
 //!
-//! Enable the `fixed-point` feature to use `FixedGoertzel`.
-//! It processes `i16` samples with integer arithmetic and avoids software floating-point on FPU-less MCUs such as the RP2040.
+//! `FixedGoertzel` processes `i16` samples with integer arithmetic.
+//! It avoids software floating-point on FPU-less MCUs such as the RP2040.
 
 #![deny(missing_docs)]
-#![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(test), no_std)]
 
 use core::f32::consts::PI;
 
-#[cfg(feature = "fixed-point")]
 mod fixed_point;
 
-#[cfg(feature = "fixed-point")]
-#[cfg_attr(docsrs, doc(cfg(feature = "fixed-point")))]
 pub use fixed_point::FixedGoertzel;
 
 /// Magnitude and phase of a detected frequency.

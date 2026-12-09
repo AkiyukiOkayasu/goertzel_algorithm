@@ -3,7 +3,7 @@
 //! # Usage
 //!
 //! ```sh
-//! cargo bench --features fixed-point --bench fixed_point
+//! cargo bench --bench fixed_point
 //! ```
 
 #![allow(clippy::incompatible_msrv)]

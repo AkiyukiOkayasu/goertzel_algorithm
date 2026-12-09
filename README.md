@@ -17,10 +17,5 @@ Works with no_std by default.
 
 ## Fixed-point
 
-Enable the `fixed-point` feature to process `i16` samples with integer arithmetic.
+`FixedGoertzel` processes `i16` samples with integer arithmetic.
 This avoids the software floating-point cost on FPU-less MCUs such as the RP2040.
-
-```toml
-[dependencies]
-goertzel_algorithm = { version = "0.1", features = ["fixed-point"] }
-```
