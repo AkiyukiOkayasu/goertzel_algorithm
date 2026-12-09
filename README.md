@@ -19,3 +19,7 @@ Works with no_std by default.
 
 `FixedGoertzel` processes `i16` samples with integer arithmetic.
 This avoids the software floating-point cost on FPU-less MCUs such as the RP2040.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
