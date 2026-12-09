@@ -38,7 +38,7 @@ fn basic_goertzel_benchmark(c: &mut Criterion) {
 
     let mut group = c.benchmark_group("basic_goertzel");
     group.throughput(Throughput::Elements(BLOCK_SIZE as u64));
-    group.bench_function("block", |b| {
+    group.bench_function("streaming", |b| {
         b.iter(|| {
             let mut last = None;
             for sample in samples.iter() {
@@ -46,6 +46,9 @@ fn basic_goertzel_benchmark(c: &mut Criterion) {
             }
             black_box(last)
         })
+    });
+    group.bench_function("process_block", |b| {
+        b.iter(|| black_box(goertzel.process_block(black_box(samples.as_slice()))))
     });
     group.finish();
 }
@@ -57,7 +60,7 @@ fn optimized_goertzel_benchmark(c: &mut Criterion) {
 
     let mut group = c.benchmark_group("optimized_goertzel");
     group.throughput(Throughput::Elements(BLOCK_SIZE as u64));
-    group.bench_function("block", |b| {
+    group.bench_function("streaming", |b| {
         b.iter(|| {
             let mut last = None;
             for sample in samples.iter() {
@@ -65,6 +68,9 @@ fn optimized_goertzel_benchmark(c: &mut Criterion) {
             }
             black_box(last)
         })
+    });
+    group.bench_function("process_block", |b| {
+        b.iter(|| black_box(goertzel.process_block(black_box(samples.as_slice()))))
     });
     group.finish();
 }

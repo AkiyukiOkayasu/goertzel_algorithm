@@ -40,6 +40,18 @@ pub struct MagnitudePhase {
     pub phase: f32,
 }
 
+#[inline]
+fn goertzel_block(coeff: f32, samples: &[f32]) -> (f32, f32) {
+    let mut q1 = 0.0f32;
+    let mut q2 = 0.0f32;
+    for &input in samples {
+        let q0 = coeff * q1 - q2 + input;
+        q2 = q1;
+        q1 = q0;
+    }
+    (q1, q2)
+}
+
 /// Basic Goertzel algorithm.
 ///
 /// It calculates the magnitude and phase of the frequency.
@@ -134,6 +146,44 @@ impl Goertzel {
             })
         } else {
             None
+        }
+    }
+
+    /// Process a complete block.
+    ///
+    /// # Arguments
+    ///
+    /// * 'samples' - The samples of one block.
+    ///
+    /// # Returns
+    ///
+    /// Returns the magnitude and phase of the frequency.
+    /// Magnitude is normalized to [0.0, 1.0].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `samples.len()` is not equal to the block size passed to `prepare`.
+    ///
+    /// The internal streaming state is reset after processing.
+    #[inline]
+    #[must_use]
+    pub fn process_block(&mut self, samples: &[f32]) -> MagnitudePhase {
+        assert_eq!(samples.len(), self.block_size as usize);
+        debug_assert_eq!(self.counter, 0u32);
+
+        let (q1, q2) = goertzel_block(self.coeff, samples);
+        let real = q1 - q2 * self.cosine;
+        let imag = q2 * self.sine;
+        let magnitude = libm::sqrtf(real * real + imag * imag);
+        let phase = libm::atan2f(imag, real);
+
+        self.q1 = 0.0f32;
+        self.q2 = 0.0f32;
+        self.counter = 0u32;
+
+        MagnitudePhase {
+            magnitude: magnitude * self.norm,
+            phase,
         }
     }
 }
@@ -242,12 +292,61 @@ impl OptimizedGoertzel {
             None
         }
     }
+
+    /// Process a complete block.
+    ///
+    /// # Arguments
+    ///
+    /// * 'samples' - The samples of one block.
+    ///
+    /// # Returns
+    ///
+    /// Returns the magnitude of the frequency.
+    /// Magnitude is normalized to [0.0, 1.0].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `samples.len()` is not equal to the block size passed to `prepare`.
+    ///
+    /// The internal streaming state is reset after processing.
+    #[inline]
+    #[must_use]
+    pub fn process_block(&mut self, samples: &[f32]) -> f32 {
+        assert_eq!(samples.len(), self.block_size as usize);
+        debug_assert_eq!(self.counter, 0u32);
+
+        let (q1, q2) = goertzel_block(self.coeff, samples);
+        let magnitude = libm::sqrtf(q1 * q1 + q2 * q2 - q1 * q2 * self.coeff);
+
+        self.q1 = 0.0f32;
+        self.q2 = 0.0f32;
+        self.counter = 0u32;
+
+        magnitude * self.norm
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use approx::{assert_relative_eq, assert_relative_ne};
+
+    fn test_signal() -> [f32; 128] {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 750.0f32;
+        let phase_increment =
+            TARGET_FREQUENCY * std::f32::consts::PI * 2.0f32 * (1.0f32 / SAMPLE_RATE as f32);
+        let mut phase = 0.0f32;
+        let mut samples = [0.0f32; 128];
+        for sample in samples.iter_mut() {
+            *sample = phase.sin();
+            phase += phase_increment;
+            if phase >= std::f32::consts::PI * 2.0f32 {
+                phase -= std::f32::consts::PI * 2.0f32;
+            }
+        }
+        samples
+    }
 
     #[test]
     fn same_freq_basic() {
@@ -353,5 +452,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn block_matches_sample_basic() {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 750.0f32;
+        const BLOCK_SIZE: u32 = 128u32;
+        let samples = test_signal();
+
+        let mut streaming = Goertzel::new();
+        streaming.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let mut last = None;
+        for sample in samples.iter() {
+            last = streaming.process_sample(sample);
+        }
+        let streaming = last.unwrap();
+
+        let mut block = Goertzel::new();
+        block.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let block = block.process_block(&samples);
+
+        assert_relative_eq!(streaming.magnitude, block.magnitude, epsilon = 0.0001f32);
+        assert_relative_eq!(streaming.phase, block.phase, epsilon = 0.0001f32);
+    }
+
+    #[test]
+    fn block_matches_sample_optimized() {
+        const SAMPLE_RATE: u32 = 48_000u32;
+        const TARGET_FREQUENCY: f32 = 750.0f32;
+        const BLOCK_SIZE: u32 = 128u32;
+        let samples = test_signal();
+
+        let mut streaming = OptimizedGoertzel::new();
+        streaming.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let mut last = None;
+        for sample in samples.iter() {
+            last = streaming.process_sample(sample);
+        }
+        let streaming = last.unwrap();
+
+        let mut block = OptimizedGoertzel::new();
+        block.prepare(SAMPLE_RATE, TARGET_FREQUENCY, BLOCK_SIZE);
+        let block = block.process_block(&samples);
+
+        assert_relative_eq!(streaming, block, epsilon = 0.0001f32);
+    }
+
+    #[test]
+    #[should_panic]
+    fn block_requires_full_block() {
+        let mut goertzel = OptimizedGoertzel::new();
+        goertzel.prepare(48_000, 750.0, 128);
+        let samples = [0.0f32; 64];
+        let _ = goertzel.process_block(&samples);
     }
 }
