@@ -45,30 +45,26 @@ pub struct MagnitudePhase {
 /// It calculates the magnitude and phase of the frequency.
 #[derive(Default)]
 pub struct Goertzel {
-    sample_rate: u32,
-    target_frequency: f32,
-    q0: f32,
     q1: f32,
     q2: f32,
     coeff: f32,
     cosine: f32,
     sine: f32,
     block_size: u32,
+    norm: f32,
     counter: u32,
 }
 
 impl Goertzel {
     pub fn new() -> Self {
         Self {
-            sample_rate: 48_000u32,
-            target_frequency: 0.0f32,
-            q0: 0.0f32,
             q1: 0.0f32,
             q2: 0.0f32,
             coeff: 0.0f32,
             cosine: 0.0f32,
             sine: 0.0f32,
             block_size: 128u32,
+            norm: 2.0f32 / 128.0f32,
             counter: 0u32,
         }
     }
@@ -81,17 +77,14 @@ impl Goertzel {
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It is like FFT size, but does not have to be a power of 2.
     pub fn prepare(&mut self, sample_rate: u32, target_frequency: f32, block_size: u32) {
-        let k = (block_size as f32 * target_frequency) / sample_rate as f32;
-        let w = (2.0f32 * PI / block_size as f32) * k;
+        let w = 2.0f32 * PI * target_frequency / sample_rate as f32;
         self.cosine = libm::cosf(w);
         self.sine = libm::sinf(w);
         self.coeff = 2.0f32 * self.cosine;
 
-        self.sample_rate = sample_rate;
-        self.target_frequency = target_frequency;
         self.block_size = block_size;
+        self.norm = 2.0f32 / block_size as f32;
 
-        self.q0 = 0.0f32;
         self.q1 = 0.0f32;
         self.q2 = 0.0f32;
         self.counter = 0u32;
@@ -110,9 +103,9 @@ impl Goertzel {
     #[inline]
     #[must_use]
     pub fn process_sample(&mut self, input: &f32) -> Option<MagnitudePhase> {
-        self.q0 = self.coeff * self.q1 - self.q2 + input;
+        let q0 = self.coeff * self.q1 - self.q2 + input;
         self.q2 = self.q1;
-        self.q1 = self.q0;
+        self.q1 = q0;
 
         self.counter += 1;
         if self.counter >= self.block_size {
@@ -129,7 +122,7 @@ impl Goertzel {
             );
             */
 
-            let normalized_magnitude = magnitude / (self.block_size as f32 / 2.0f32); //[0.0, 1.0]
+            let normalized_magnitude = magnitude * self.norm; //[0.0, 1.0]
 
             self.q1 = 0.0f32;
             self.q2 = 0.0f32;
@@ -175,26 +168,22 @@ impl Goertzel {
 /// ```
 #[derive(Default)]
 pub struct OptimizedGoertzel {
-    sample_rate: u32,
-    target_frequency: f32,
-    q0: f32,
     q1: f32,
     q2: f32,
     coeff: f32,
     block_size: u32,
+    norm: f32,
     counter: u32,
 }
 
 impl OptimizedGoertzel {
     pub fn new() -> Self {
         Self {
-            sample_rate: 48_000u32,
-            target_frequency: 0.0f32,
-            q0: 0.0f32,
             q1: 0.0f32,
             q2: 0.0f32,
             coeff: 0.0f32,
             block_size: 128u32,
+            norm: 2.0f32 / 128.0f32,
             counter: 0u32,
         }
     }
@@ -207,15 +196,12 @@ impl OptimizedGoertzel {
     /// * 'target_frequency' - The frequency to detect.
     /// * 'block_size' - The number of samples to process at a time. It is like FFT size, but does not have to be a power of 2.
     pub fn prepare(&mut self, sample_rate: u32, target_frequency: f32, block_size: u32) {
-        let k = (block_size as f32 * target_frequency) / sample_rate as f32;
-        let w = (2.0f32 * PI / block_size as f32) * k;
+        let w = 2.0f32 * PI * target_frequency / sample_rate as f32;
         self.coeff = 2.0f32 * libm::cosf(w);
 
-        self.sample_rate = sample_rate;
-        self.target_frequency = target_frequency;
         self.block_size = block_size;
+        self.norm = 2.0f32 / block_size as f32;
 
-        self.q0 = 0.0f32;
         self.q1 = 0.0f32;
         self.q2 = 0.0f32;
         self.counter = 0u32;
@@ -234,9 +220,9 @@ impl OptimizedGoertzel {
     #[inline]
     #[must_use]
     pub fn process_sample(&mut self, input: &f32) -> Option<f32> {
-        self.q0 = self.coeff * self.q1 - self.q2 + input;
+        let q0 = self.coeff * self.q1 - self.q2 + input;
         self.q2 = self.q1;
-        self.q1 = self.q0;
+        self.q1 = q0;
 
         self.counter += 1;
         if self.counter >= self.block_size {
@@ -245,7 +231,7 @@ impl OptimizedGoertzel {
                 (self.q1 * self.q1) + (self.q2 * self.q2) - (self.q1 * self.q2 * self.coeff),
             );
 
-            let normalized_magnitude = magnitude / (self.block_size as f32 / 2.0f32); //[0.0, 1.0]
+            let normalized_magnitude = magnitude * self.norm; //[0.0, 1.0]
 
             self.q1 = 0.0f32;
             self.q2 = 0.0f32;
